@@ -1,0 +1,354 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
+  <title>setZero • Reels (Firebase)</title>
+  <style>
+    :root{--bg:#05060a;--card:#0f1215;--accent:#ff2d55;--muted:#9aa3ad}
+    html,body{height:100%;margin:0;background:var(--bg);font-family:Inter,system-ui,Segoe UI,Roboto,Arial;color:#eee}
+    header{position:fixed;left:0;right:0;top:0;height:56px;display:flex;align-items:center;justify-content:space-between;padding:8px 12px;z-index:40;background:linear-gradient(180deg,rgba(0,0,0,0.6),transparent)}
+    .logo{font-weight:800}
+    .controls{display:flex;gap:8px;align-items:center}
+    .btn{background:var(--accent);border:none;padding:8px 10px;border-radius:8px;color:#fff;font-weight:600;cursor:pointer}
+    .ghost{background:transparent;border:1px solid rgba(255,255,255,0.06);padding:8px 10px;border-radius:8px;color:#fff}
+    main.feed{height:100vh;margin-top:56px;overflow-y:auto;scroll-snap-type:y mandatory;-webkit-overflow-scrolling:touch}
+    .placeholder{height:calc(100vh - 56px);display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:1.1rem}
+    .video-card{position:relative;height:100vh;display:flex;align-items:center;justify-content:center;scroll-snap-align:center}
+    video{width:100%;height:100%;object-fit:cover}
+    .actions{position:absolute;right:12px;bottom:100px;display:flex;flex-direction:column;gap:12px;align-items:center}
+    .icon-btn{width:50px;height:50px;border-radius:12px;background:rgba(255,255,255,0.04);display:flex;align-items:center;justify-content:center;flex-direction:column;font-size:14px;color:#fff}
+    .meta{position:absolute;left:12px;bottom:20px;max-width:72%;padding-right:18px}
+    .meta .user{font-weight:700;margin-bottom:6px}
+    .meta .desc{color:var(--muted);margin-bottom:8px}
+
+    .comments-panel{position:fixed;right:0;bottom:0;top:0;width:360px;background:#081018;padding:12px;transform:translateX(100%);transition:transform .25s ease;z-index:200}
+    .comments-panel.open{transform:translateX(0)}
+    .comment{padding:8px;border-radius:8px;background:rgba(255,255,255,0.02);margin-bottom:8px}
+
+    .modal{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,0.6);z-index:120}
+    .modal.open{display:flex}
+    .card{background:var(--card);padding:16px;border-radius:12px;min-width:300px;max-width:96%;}
+    input,textarea{width:100%;padding:8px;border-radius:8px;border:1px solid rgba(255,255,255,0.06);background:transparent;color:#fff;margin-bottom:8px}
+
+    @media (max-width:600px){.comments-panel{width:100%}}
+  </style>
+</head>
+<body>
+  <header>
+    <div class="logo">setZero • Reels</div>
+    <div class="controls" id="controls">
+      <div id="userLabel" style="display:none;color:#fff;margin-right:6px"></div>
+      <button id="loginBtn" class="ghost">Login</button>
+      <button id="logoutBtn" class="ghost" style="display:none">Logout</button>
+      <button id="uploadBtn" class="btn">Upload</button>
+    </div>
+  </header>
+
+  <main class="feed" id="feed">
+    <div class="placeholder" id="placeholder">No videos yet. Be the first to upload!</div>
+  </main>
+
+  <!-- Comments panel -->
+  <aside class="comments-panel" id="commentsPanel">
+    <h4>Comments</h4>
+    <div id="commentsList" style="margin-bottom:60px"></div>
+    <div style="position:absolute;left:12px;right:12px;bottom:16px;display:flex;gap:8px">
+      <input id="commentInput" placeholder="Write a comment..." />
+      <button id="postComment" class="btn">Post</button>
+    </div>
+  </aside>
+
+  <!-- Upload modal -->
+  <div class="modal" id="uploadModal">
+    <div class="card">
+      <h3>Upload video</h3>
+      <input type="file" id="videoFile" accept="video/*" capture>
+      <input id="videoDesc" placeholder="Short description" />
+      <div style="display:flex;gap:8px;justify-content:flex-end">
+        <button id="cancelUpload" class="ghost">Cancel</button>
+        <button id="doUpload" class="btn">Upload</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Auth modal -->
+  <div class="modal" id="authModal">
+    <div class="card">
+      <h3>Sign in / Sign up</h3>
+      <input id="email" placeholder="Email" />
+      <input id="password" type="password" placeholder="Password" />
+      <div style="display:flex;gap:8px;justify-content:flex-end">
+        <button id="closeAuth" class="ghost">Cancel</button>
+        <button id="signUpBtn" class="btn">Sign Up</button>
+        <button id="signInBtn" class="btn">Sign In</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- video template -->
+  <template id="videoTemplate">
+    <section class="video-card">
+      <video playsinline preload="metadata" muted controls></video>
+      <div class="actions">
+        <div class="icon-btn likeBtn">❤<div class="count">0</div></div>
+        <div class="icon-btn commentBtn">💬<div class="count">0</div></div>
+        <div class="icon-btn shareBtn">↗</div>
+      </div>
+      <div class="meta">
+        <div class="user">@<span class="username"></span></div>
+        <div class="desc"><span class="description"></span></div>
+      </div>
+    </section>
+  </template>
+
+  <!-- Firebase SDKs -->
+  <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-database-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-storage-compat.js"></script>
+
+  <script>
+    // ---------- REPLACE WITH YOUR CONFIG ----------
+    const firebaseConfig = {
+      apiKey: "AIzaSyBo4PJsePVPRnn0c1kFGi14Nf79k9Hf0L0",
+      authDomain: "setzerochat.firebaseapp.com",
+      databaseURL: "https://setzerochat-default-rtdb.firebaseio.com",
+      projectId: "setzerochat",
+      storageBucket: "setzerochat.firebasestorage.app",
+      messagingSenderId: "530904614725",
+      appId: "1:530904614725:web:47c55716dfd3e923f6a02c",
+      measurementId: "G-674PBYPW2Z"
+    };
+    // ----------------------------------------------
+
+    firebase.initializeApp(firebaseConfig);
+    const auth = firebase.auth();
+    const db = firebase.database();
+    const storage = firebase.storage();
+
+    // UI elements
+    const loginBtn = document.getElementById('loginBtn');
+    const logoutBtn = document.getElementById('logoutBtn');
+    const authModal = document.getElementById('authModal');
+    const closeAuth = document.getElementById('closeAuth');
+    const signUpBtn = document.getElementById('signUpBtn');
+    const signInBtn = document.getElementById('signInBtn');
+    const uploadBtn = document.getElementById('uploadBtn');
+    const uploadModal = document.getElementById('uploadModal');
+    const cancelUpload = document.getElementById('cancelUpload');
+    const doUpload = document.getElementById('doUpload');
+    const videoFile = document.getElementById('videoFile');
+    const videoDesc = document.getElementById('videoDesc');
+    const placeholder = document.getElementById('placeholder');
+    const feed = document.getElementById('feed');
+    const userLabel = document.getElementById('userLabel');
+
+    const commentsPanel = document.getElementById('commentsPanel');
+    const commentsList = document.getElementById('commentsList');
+    const commentInput = document.getElementById('commentInput');
+    const postComment = document.getElementById('postComment');
+
+    let currentUser = null;
+    let openVideoId = null;
+
+    function showAuth(show){ authModal.classList.toggle('open', !!show); }
+    function showUpload(show){ uploadModal.classList.toggle('open', !!show); }
+
+    // Auth UI handlers
+    loginBtn.addEventListener('click', ()=> showAuth(true));
+    closeAuth.addEventListener('click', ()=> showAuth(false));
+
+    signUpBtn.addEventListener('click', async ()=>{
+      const email = document.getElementById('email').value.trim();
+      const password = document.getElementById('password').value;
+      if(!email || !password){ alert('Enter email & password'); return; }
+      try{
+        const userCred = await auth.createUserWithEmailAndPassword(email,password);
+        showAuth(false);
+      }catch(err){ alert(err.message); }
+    });
+
+    signInBtn.addEventListener('click', async ()=>{
+      const email = document.getElementById('email').value.trim();
+      const password = document.getElementById('password').value;
+      if(!email || !password){ alert('Enter email & password'); return; }
+      try{
+        await auth.signInWithEmailAndPassword(email,password);
+        showAuth(false);
+      }catch(err){ alert(err.message); }
+    });
+
+    logoutBtn.addEventListener('click', ()=> auth.signOut());
+
+    // Upload handlers
+    uploadBtn.addEventListener('click', ()=>{
+      if(!currentUser){ showAuth(true); return; }
+      showUpload(true);
+    });
+    cancelUpload.addEventListener('click', ()=> showUpload(false));
+
+    doUpload.addEventListener('click', async ()=>{
+      const file = videoFile.files[0];
+      const desc = videoDesc.value || '';
+      if(!file){ alert('Pick a video file'); return; }
+      if(!currentUser){ alert('You must be signed in'); showAuth(true); return; }
+
+      try{
+        const uid = currentUser.uid;
+        const ts = Date.now();
+        const path = `videos/${uid}_${ts}_${file.name}`;
+        const storageRef = storage.ref(path);
+        const uploadTask = storageRef.put(file);
+
+        uploadTask.on('state_changed', null, (err)=>{ alert('Upload failed: '+err.message); }, async ()=>{
+          const url = await storageRef.getDownloadURL();
+          // push metadata to Realtime DB
+          const videoRef = db.ref('videos').push();
+          await videoRef.set({
+            url,
+            desc,
+            uploaderUid: uid,
+            uploaderEmail: currentUser.email,
+            timestamp: ts,
+            likes: 0
+          });
+          showUpload(false); videoFile.value=''; videoDesc.value='';
+        });
+      }catch(err){ alert(err.message); }
+    });
+
+    // Listen for auth state changes
+    auth.onAuthStateChanged(user=>{
+      currentUser = user;
+      if(user){
+        userLabel.style.display='inline-block';
+        userLabel.textContent = user.email;
+        loginBtn.style.display='none'; logoutBtn.style.display='inline-block';
+      } else {
+        userLabel.style.display='none';
+        loginBtn.style.display='inline-block'; logoutBtn.style.display='none';
+      }
+    });
+
+    // Feed rendering and realtime sync
+    const videoTemplate = document.getElementById('videoTemplate');
+    const videosRef = db.ref('videos');
+
+    function createVideoCard(dataSnapshot){
+      const val = dataSnapshot.val();
+      const id = dataSnapshot.key;
+      const node = videoTemplate.content.cloneNode(true);
+      const section = node.querySelector('.video-card');
+      const video = node.querySelector('video');
+      const username = node.querySelector('.username');
+      const desc = node.querySelector('.description');
+      const likeBtn = node.querySelector('.likeBtn');
+      const commentBtn = node.querySelector('.commentBtn');
+      const likeCountEl = likeBtn.querySelector('.count');
+      const commentCountEl = commentBtn.querySelector('.count');
+
+      video.src = val.url;
+      username.textContent = (val.uploaderEmail||'user').split('@')[0];
+      desc.textContent = val.desc||'';
+      likeCountEl.textContent = val.likes||0;
+
+      // comments count listener
+      db.ref(`comments/${id}`).on('value', snap=>{
+        const c = snap.val();
+        commentCountEl.textContent = c ? Object.keys(c).length : 0;
+      });
+
+      // like button
+      likeBtn.addEventListener('click', async ()=>{
+        if(!currentUser){ showAuth(true); return; }
+        const uid = currentUser.uid;
+        const likePath = `videoLikes/${id}/${uid}`;
+        const likesCountPath = `videos/${id}/likes`;
+        // use transaction to toggle
+        await db.ref(likePath).transaction(curr=>{ return curr ? null : true; });
+        // recompute likes count safely: set to number of children
+        const snap = await db.ref(`videoLikes/${id}`).once('value');
+        const newCount = snap.exists() ? Object.keys(snap.val()).length : 0;
+        await db.ref(likesCountPath).set(newCount);
+      });
+
+      // comment button open panel
+      commentBtn.addEventListener('click', ()=>{
+        if(!currentUser){ showAuth(true); return; }
+        openComments(id);
+      });
+
+      // autoplay/pause with intersection observer
+      const io = new IntersectionObserver((entries)=>{
+        entries.forEach(e=>{
+          if(e.isIntersecting){ video.play().catch(()=>{}); } else { video.pause(); }
+        });
+      },{threshold:0.6});
+      io.observe(section);
+
+      // insert at top
+      feed.prepend(node);
+      if(placeholder) { placeholder.remove(); }
+    }
+
+    // Realtime listeners
+    videosRef.orderByChild('timestamp').on('child_added', snap=>{
+      createVideoCard(snap);
+    });
+
+    // comments panel logic
+    function openComments(videoId){
+      openVideoId = videoId;
+      commentsPanel.classList.add('open');
+      renderComments(videoId);
+    }
+    function closeComments(){ commentsPanel.classList.remove('open'); openVideoId=null; }
+
+    function renderComments(videoId){
+      commentsList.innerHTML='';
+      db.ref(`comments/${videoId}`).orderByChild('timestamp').on('value', snap=>{
+        commentsList.innerHTML='';
+        snap.forEach(child=>{
+          const c = child.val();
+          const el = document.createElement('div'); el.className='comment';
+          el.textContent = `${c.authorEmail.split('@')[0]}: ${c.text}`;
+          commentsList.appendChild(el);
+        });
+      });
+    }
+
+    postComment.addEventListener('click', async ()=>{
+      if(!currentUser){ showAuth(true); return; }
+      const txt = commentInput.value.trim(); if(!txt) return;
+      const payload = { text: txt, authorUid: currentUser.uid, authorEmail: currentUser.email, timestamp: Date.now() };
+      await db.ref(`comments/${openVideoId}`).push(payload);
+      commentInput.value='';
+    });
+
+    // close comments on escape
+    document.addEventListener('keydown',(e)=>{ if(e.key==='Escape') closeComments(); });
+
+    // basic UX: pause all off-screen videos when scrolling
+    document.getElementById('feed').addEventListener('scroll', ()=>{
+      document.querySelectorAll('video').forEach(v=>{
+        const rect = v.getBoundingClientRect();
+        if(rect.top >= -100 && rect.bottom <= (window.innerHeight+100) && v.paused) v.play().catch(()=>{});
+        else if(rect.bottom < 0 || rect.top > window.innerHeight) v.pause();
+      });
+    },{passive:true});
+
+    // initial UI state
+    auth.onAuthStateChanged(user=>{
+      currentUser = user;
+      if(user){
+        userLabel.style.display='inline-block'; userLabel.textContent = user.email;
+        loginBtn.style.display='none'; logoutBtn.style.display='inline-block';
+      } else {
+        userLabel.style.display='none'; loginBtn.style.display='inline-block'; logoutBtn.style.display='none';
+      }
+    });
+
+  </script>
+</body>
+</html>
